@@ -11,473 +11,373 @@
   const LOGICAL_W = 960;
   const LOGICAL_H = 540;
 
-  const COLS = 8;
-  const ROWS = 12;
-  const CELL = 38;
-  const BOARD_X = 96;
-  const BOARD_Y = 42;
-  const BOARD_W = COLS * CELL;
-  const BOARD_H = ROWS * CELL;
+  const SUN_ORIGIN = { x: 110, y: 74 };
+  const MIRROR_POS = { x: 360, y: 310, radius: 52 };
 
-  const TARGET_CELL = 24;
-  const TARGET_X = 510;
-  const TARGET_Y = 96;
-
-  const SHAPES = [
-    { name: "I", color: "#38bdf8", matrix: [[1, 1, 1, 1]] },
-    { name: "O", color: "#facc15", matrix: [[1, 1], [1, 1]] },
-    { name: "T", color: "#c084fc", matrix: [[0, 1, 0], [1, 1, 1]] },
-    { name: "L", color: "#fb923c", matrix: [[1, 0], [1, 0], [1, 1]] },
-    { name: "J", color: "#60a5fa", matrix: [[0, 1], [0, 1], [1, 1]] },
-    { name: "S", color: "#34d399", matrix: [[0, 1, 1], [1, 1, 0]] },
-    { name: "Z", color: "#f87171", matrix: [[1, 1, 0], [0, 1, 1]] }
+  const RECEIVERS = [
+    { x: 740, y: 195, r: 26, charge: 0, lit: false },
+    { x: 780, y: 375, r: 26, charge: 0, lit: false }
   ];
 
-  const PATTERNS = [
-    {
-      name: "Twin Pillars",
-      cells: [
-        [9, 2], [10, 2], [11, 2],
-        [9, 5], [10, 5], [11, 5],
-        [11, 3], [11, 4]
-      ]
-    },
-    {
-      name: "Pyramid",
-      cells: [
-        [11, 1], [11, 2], [11, 3], [11, 4], [11, 5], [11, 6],
-        [10, 2], [10, 3], [10, 4], [10, 5],
-        [9, 3], [9, 4]
-      ]
-    },
-    {
-      name: "Archway",
-      cells: [
-        [8, 2], [9, 2], [10, 2], [11, 2],
-        [8, 3], [8, 4],
-        [8, 5], [9, 5], [10, 5], [11, 5]
-      ]
-    },
-    {
-      name: "Crown",
-      cells: [
-        [11, 1], [11, 2], [11, 3], [11, 4], [11, 5], [11, 6],
-        [10, 1], [10, 3], [10, 4], [10, 6],
-        [9, 1], [9, 6]
-      ]
-    }
+  // Later-stage hazards kept visibly dormant/inactive in this guided starter stage
+  const INACTIVE_HAZARDS = [
+    { x: 540, y: 432, label: "DORMANT VENT" },
+    { x: 645, y: 120, label: "LOCKED SHUTTER" }
   ];
 
   const state = {
-    mode: "idle", // idle | playing | levelClear | gameover
-    level: 1,
-    score: 0,
-    board: createEmptyBoard(),
-    targetGrid: createEmptyBoard(),
-    targetCount: 0,
-    current: null,
-    next: null,
-    dropTimer: 0,
-    dropInterval: 650,
-    bannerTimer: 0,
-    lastTime: 0
+    mode: "idle", // idle | playing | cleared
+    mirrorAngle: -0.58, // radians
+    dragging: false,
+    showHint: true,
+    time: 0,
+    lastTime: 0,
+    beamHitPoint: null,
+    activeReceiverIndex: -1
   };
 
-  function createEmptyBoard() {
-    return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
-  }
-
-  function loadPattern(levelIndex) {
-    const pattern = PATTERNS[(levelIndex - 1) % PATTERNS.length];
-    state.targetGrid = createEmptyBoard();
-    state.targetCount = pattern.cells.length;
-    for (const [r, c] of pattern.cells) {
-      if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
-        state.targetGrid[r][c] = 1;
-      }
-    }
-    return pattern.name;
-  }
-
-  function randomPiece() {
-    const base = SHAPES[Math.floor(Math.random() * SHAPES.length)];
-    const matrix = base.matrix.map((row) => [...row]);
+  function mapPointerToCanvas(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
     return {
-      name: base.name,
-      color: base.color,
-      matrix,
-      row: 0,
-      col: Math.floor((COLS - matrix[0].length) / 2)
+      x: (clientX - rect.left) * (LOGICAL_W / rect.width),
+      y: (clientY - rect.top) * (LOGICAL_H / rect.height)
     };
   }
 
-  function rotateMatrix(matrix) {
-    const rows = matrix.length;
-    const cols = matrix[0].length;
-    const rotated = Array.from({ length: cols }, () => Array(rows).fill(0));
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        rotated[c][rows - 1 - r] = matrix[r][c];
-      }
-    }
-    return rotated;
-  }
-
-  function collides(piece, offsetRow = 0, offsetCol = 0, testMatrix = piece.matrix) {
-    for (let r = 0; r < testMatrix.length; r++) {
-      for (let c = 0; c < testMatrix[r].length; c++) {
-        if (!testMatrix[r][c]) continue;
-        const nr = piece.row + r + offsetRow;
-        const nc = piece.col + c + offsetCol;
-        if (nc < 0 || nc >= COLS || nr >= ROWS) return true;
-        if (nr >= 0 && state.board[nr][nc]) return true;
-      }
-    }
-    return false;
-  }
-
-  function lockPiece() {
-    const { matrix, row, col, color } = state.current;
-    for (let r = 0; r < matrix.length; r++) {
-      for (let c = 0; c < matrix[r].length; c++) {
-        if (!matrix[r][c]) continue;
-        const br = row + r;
-        const bc = col + c;
-        if (br < 0) {
-          state.mode = "gameover";
-          startBtn.textContent = "Play Again";
-          return;
-        }
-        state.board[br][bc] = color;
-      }
-    }
-
-    const matchPct = computeMatchPercent();
-    updateHud(matchPct);
-
-    if (matchPct === 100) {
-      state.score += 250 * state.level;
-      state.mode = "levelClear";
-      state.bannerTimer = 1400;
-      updateHud(100);
-      return;
-    }
-
-    spawnNextPiece();
-  }
-
-  function spawnNextPiece() {
-    state.current = state.next || randomPiece();
-    state.next = randomPiece();
-    if (collides(state.current, 0, 0)) {
-      state.mode = "gameover";
-      startBtn.textContent = "Play Again";
-    }
-  }
-
-  function computeMatchPercent() {
-    if (state.targetCount === 0) return 0;
-    let matched = 0;
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        if (state.targetGrid[r][c] && state.board[r][c]) {
-          matched++;
-        }
-      }
-    }
-    return Math.round((matched / state.targetCount) * 100);
-  }
-
-  function updateHud(matchPct = computeMatchPercent()) {
-    levelValue.textContent = String(state.level);
-    scoreValue.textContent = String(state.score);
-    matchValue.textContent = `${matchPct}%`;
-  }
-
   function startGame() {
-    state.level = 1;
-    state.score = 0;
-    state.board = createEmptyBoard();
-    state.dropInterval = 650;
-    state.dropTimer = 0;
-    loadPattern(state.level);
-    state.next = randomPiece();
-    spawnNextPiece();
     state.mode = "playing";
+    state.mirrorAngle = -0.58;
+    state.dragging = false;
+    state.showHint = true;
+    for (const rec of RECEIVERS) {
+      rec.charge = 0;
+      rec.lit = false;
+    }
     startBtn.textContent = "Restart";
-    updateHud(0);
-  }
-
-  function advanceLevel() {
-    state.level += 1;
-    state.board = createEmptyBoard();
-    state.dropInterval = Math.max(260, 650 - (state.level - 1) * 55);
-    state.dropTimer = 0;
-    loadPattern(state.level);
-    state.next = randomPiece();
-    spawnNextPiece();
-    state.mode = "playing";
-    updateHud(0);
-  }
-
-  function tryMove(dc) {
-    if (state.mode !== "playing" || !state.current) return;
-    if (!collides(state.current, 0, dc)) {
-      state.current.col += dc;
-    }
-  }
-
-  function tryRotate() {
-    if (state.mode !== "playing" || !state.current) return;
-    const rotated = rotateMatrix(state.current.matrix);
-    const kicks = [0, -1, 1, -2, 2];
-    for (const kick of kicks) {
-      if (!collides(state.current, 0, kick, rotated)) {
-        state.current.matrix = rotated;
-        state.current.col += kick;
-        return;
-      }
-    }
-  }
-
-  function softDrop() {
-    if (state.mode !== "playing" || !state.current) return;
-    if (!collides(state.current, 1, 0)) {
-      state.current.row += 1;
-      state.score += 1;
-      updateHud();
-    } else {
-      lockPiece();
-    }
-  }
-
-  function hardDrop() {
-    if (state.mode !== "playing" || !state.current) return;
-    let steps = 0;
-    while (!collides(state.current, 1, 0)) {
-      state.current.row += 1;
-      steps++;
-    }
-    state.score += steps * 2;
     updateHud();
-    lockPiece();
   }
+
+  function updateHud() {
+    const litCount = RECEIVERS.filter((r) => r.lit).length;
+    const avgCharge = Math.round(
+      (RECEIVERS.reduce((sum, r) => sum + r.charge, 0) / RECEIVERS.length) * 100
+    );
+    levelValue.textContent = "1";
+    scoreValue.textContent = `${avgCharge}%`;
+    matchValue.textContent = `${litCount}/${RECEIVERS.length}`;
+  }
+
+  function aimMirrorAt(px, py) {
+    const dx = px - MIRROR_POS.x;
+    const dy = py - MIRROR_POS.y;
+    const desiredReflect = Math.atan2(dy, dx);
+    const inDir = Math.atan2(MIRROR_POS.y - SUN_ORIGIN.y, MIRROR_POS.x - SUN_ORIGIN.x);
+    const normalAngle = (desiredReflect + inDir + Math.PI) / 2;
+    state.mirrorAngle = normalAngle + Math.PI / 2;
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (state.mode !== "playing") return;
+    const pos = mapPointerToCanvas(e.clientX, e.clientY);
+    state.dragging = true;
+    aimMirrorAt(pos.x, pos.y);
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!state.dragging || state.mode !== "playing") return;
+    const pos = mapPointerToCanvas(e.clientX, e.clientY);
+    aimMirrorAt(pos.x, pos.y);
+  });
+
+  window.addEventListener("pointerup", () => {
+    state.dragging = false;
+  });
 
   window.addEventListener("keydown", (e) => {
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) {
-      e.preventDefault();
-    }
     if (state.mode !== "playing") return;
-
-    if (e.code === "ArrowLeft" || e.code === "KeyA") tryMove(-1);
-    else if (e.code === "ArrowRight" || e.code === "KeyD") tryMove(1);
-    else if (e.code === "ArrowUp" || e.code === "KeyW") tryRotate();
-    else if (e.code === "ArrowDown" || e.code === "KeyS") softDrop();
-    else if (e.code === "Space") hardDrop();
+    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+      e.preventDefault();
+      state.mirrorAngle -= 0.06;
+    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+      e.preventDefault();
+      state.mirrorAngle += 0.06;
+    }
   });
 
   startBtn.addEventListener("click", startGame);
   retryBtn.addEventListener("click", startGame);
 
-  function mapPointerToCanvas(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = LOGICAL_W / rect.width;
-    const scaleY = LOGICAL_H / rect.height;
-    return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY
-    };
-  }
-
-  canvas.addEventListener("pointerdown", (e) => {
-    const pos = mapPointerToCanvas(e.clientX, e.clientY);
-    if (state.mode !== "playing" || !state.current) return;
-
-    if (
-      pos.x >= BOARD_X &&
-      pos.x <= BOARD_X + BOARD_W &&
-      pos.y >= BOARD_Y &&
-      pos.y <= BOARD_Y + BOARD_H
-    ) {
-      const clickedCol = Math.floor((pos.x - BOARD_X) / CELL);
-      const centerCol = state.current.col + Math.floor(state.current.matrix[0].length / 2);
-      if (clickedCol < centerCol) tryMove(-1);
-      else if (clickedCol > centerCol) tryMove(1);
-      else hardDrop();
-    }
-  });
-
-  function drawCell(x, y, size, color, alpha = 1) {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = color;
-    ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
-    ctx.strokeStyle = "rgba(255,255,255,0.22)";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 2.5, y + 2.5, size - 5, size - 5);
-    ctx.restore();
-  }
-
-  function drawBoard() {
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
-
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const x = BOARD_X + c * CELL;
-        const y = BOARD_Y + r * CELL;
-
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x, y, CELL, CELL);
-
-        if (state.targetGrid[r][c]) {
-          ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
-          ctx.fillRect(x + 3, y + 3, CELL - 6, CELL - 6);
-          ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-          ctx.strokeRect(x + 4, y + 4, CELL - 8, CELL - 8);
-        }
-
-        if (state.board[r][c]) {
-          drawCell(x, y, CELL, state.board[r][c]);
-        }
-      }
-    }
-
-    if (state.current && state.mode === "playing") {
-      let ghostRow = state.current.row;
-      while (!collides({ ...state.current, row: ghostRow }, 1, 0)) {
-        ghostRow++;
-      }
-
-      const { matrix, col, color } = state.current;
-      for (let r = 0; r < matrix.length; r++) {
-        for (let c = 0; c < matrix[r].length; c++) {
-          if (!matrix[r][c]) continue;
-          drawCell(BOARD_X + (col + c) * CELL, BOARD_Y + (ghostRow + r) * CELL, CELL, color, 0.22);
-          drawCell(BOARD_X + (col + c) * CELL, BOARD_Y + (state.current.row + r) * CELL, CELL, color, 1);
-        }
-      }
-    }
-
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
-  }
-
-  function drawSidePanel() {
-    const patternName = PATTERNS[(state.level - 1) % PATTERNS.length].name;
-
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "700 15px Segoe UI, sans-serif";
-    ctx.fillText(`TARGET: ${patternName}`, TARGET_X, 66);
-
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(TARGET_X, TARGET_Y, COLS * TARGET_CELL, ROWS * TARGET_CELL);
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(TARGET_X, TARGET_Y, COLS * TARGET_CELL, ROWS * TARGET_CELL);
-
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const x = TARGET_X + c * TARGET_CELL;
-        const y = TARGET_Y + r * TARGET_CELL;
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 0.75;
-        ctx.strokeRect(x, y, TARGET_CELL, TARGET_CELL);
-        if (state.targetGrid[r][c]) {
-          const filled = Boolean(state.board[r][c]);
-          drawCell(x, y, TARGET_CELL, filled ? "#34d399" : "#38bdf8", filled ? 1 : 0.7);
-        }
-      }
-    }
-
-    const nextX = TARGET_X + COLS * TARGET_CELL + 24;
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "700 12px Segoe UI, sans-serif";
-    ctx.fillText("NEXT", nextX, 110);
-
-    if (state.next) {
-      const m = state.next.matrix;
-      for (let r = 0; r < m.length; r++) {
-        for (let c = 0; c < m[r].length; c++) {
-          if (m[r][c]) {
-            drawCell(nextX + c * 22, 124 + r * 22, 22, state.next.color);
-          }
-        }
-      }
-    }
-  }
-
-  function drawOverlay() {
-    if (state.mode === "playing") return;
-
-    ctx.fillStyle = "rgba(9, 14, 28, 0.72)";
-    ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
-
-    ctx.textAlign = "center";
-    if (state.mode === "idle") {
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "700 24px Segoe UI, sans-serif";
-      ctx.fillText("SHAPELOCK", BOARD_X + BOARD_W / 2, BOARD_Y + 180);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "14px Segoe UI, sans-serif";
-      ctx.fillText("Fill the glowing target cells", BOARD_X + BOARD_W / 2, BOARD_Y + 212);
-      ctx.fillText("Press Start Game to begin", BOARD_X + BOARD_W / 2, BOARD_Y + 236);
-    } else if (state.mode === "levelClear") {
-      ctx.fillStyle = "#34d399";
-      ctx.font = "700 24px Segoe UI, sans-serif";
-      ctx.fillText("PATTERN LOCKED!", BOARD_X + BOARD_W / 2, BOARD_Y + 200);
-      ctx.fillStyle = "#e2e8f0";
-      ctx.font = "14px Segoe UI, sans-serif";
-      ctx.fillText("Loading next pattern...", BOARD_X + BOARD_W / 2, BOARD_Y + 228);
-    } else if (state.mode === "gameover") {
-      ctx.fillStyle = "#f87171";
-      ctx.font = "700 24px Segoe UI, sans-serif";
-      ctx.fillText("STACK OVERFLOW", BOARD_X + BOARD_W / 2, BOARD_Y + 195);
-      ctx.fillStyle = "#e2e8f0";
-      ctx.font = "14px Segoe UI, sans-serif";
-      ctx.fillText(`Final Score: ${state.score}`, BOARD_X + BOARD_W / 2, BOARD_Y + 225);
-    }
-    ctx.textAlign = "left";
+  function rayCircleIntersect(ox, oy, dx, dy, cx, cy, r) {
+    const fx = ox - cx;
+    const fy = oy - cy;
+    const b = 2 * (fx * dx + fy * dy);
+    const c = fx * fx + fy * fy - r * r;
+    const disc = b * b - 4 * c;
+    if (disc < 0) return null;
+    const t = (-b - Math.sqrt(disc)) / 2;
+    return t > 0 ? t : null;
   }
 
   function update(dt) {
-    if (state.mode === "playing") {
-      state.dropTimer += dt;
-      if (state.dropTimer >= state.dropInterval) {
-        state.dropTimer = 0;
-        if (!collides(state.current, 1, 0)) {
-          state.current.row += 1;
-        } else {
-          lockPiece();
+    state.time += dt * 0.001;
+    if (state.mode !== "playing") return;
+
+    // Incoming sunbeam direction to mirror
+    const inDx = MIRROR_POS.x - SUN_ORIGIN.x;
+    const inDy = MIRROR_POS.y - SUN_ORIGIN.y;
+    const inLen = Math.hypot(inDx, inDy);
+    const ux = inDx / inLen;
+    const uy = inDy / inLen;
+
+    // Mirror normal perpendicular to mirror surface
+    const nx = Math.cos(state.mirrorAngle - Math.PI / 2);
+    const ny = Math.sin(state.mirrorAngle - Math.PI / 2);
+    const dot = ux * nx + uy * ny;
+    const rx = ux - 2 * dot * nx;
+    const ry = uy - 2 * dot * ny;
+
+    let bestT = 900;
+    let hitIdx = -1;
+    for (let i = 0; i < RECEIVERS.length; i++) {
+      const rec = RECEIVERS[i];
+      const t = rayCircleIntersect(MIRROR_POS.x, MIRROR_POS.y, rx, ry, rec.x, rec.y, rec.r);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        hitIdx = i;
+      }
+    }
+
+    state.beamHitPoint = {
+      x: MIRROR_POS.x + rx * bestT,
+      y: MIRROR_POS.y + ry * bestT
+    };
+    state.activeReceiverIndex = hitIdx;
+
+    for (let i = 0; i < RECEIVERS.length; i++) {
+      const rec = RECEIVERS[i];
+      if (i === hitIdx) {
+        rec.charge = Math.min(1, rec.charge + dt * 0.0008);
+        if (rec.charge >= 1) {
+          rec.lit = true;
+          state.showHint = false; // Remove first interaction hint after success
         }
+      } else if (!rec.lit) {
+        rec.charge = Math.max(0, rec.charge - dt * 0.0003);
       }
-    } else if (state.mode === "levelClear") {
-      state.bannerTimer -= dt;
-      if (state.bannerTimer <= 0) {
-        advanceLevel();
+    }
+
+    if (RECEIVERS.every((r) => r.lit)) {
+      state.mode = "cleared";
+    }
+    updateHud();
+  }
+
+  function drawBackground() {
+    // Low-contrast, calm geothermal basin sky & distant ridges
+    const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
+    sky.addColorStop(0, "#142033");
+    sky.addColorStop(0.58, "#1b2b3f");
+    sky.addColorStop(1, "#162430");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+    // Distant basalt ridge
+    ctx.fillStyle = "#192638";
+    ctx.beginPath();
+    ctx.moveTo(0, 320);
+    ctx.lineTo(180, 240);
+    ctx.lineTo(390, 285);
+    ctx.lineTo(620, 210);
+    ctx.lineTo(840, 265);
+    ctx.lineTo(960, 235);
+    ctx.lineTo(960, 540);
+    ctx.lineTo(0, 540);
+    ctx.closePath();
+    ctx.fill();
+
+    // Calm geothermal mineral basin ground
+    ctx.fillStyle = "#1e2e3b";
+    ctx.fillRect(0, 390, LOGICAL_W, 150);
+
+    // Calm mineral pool
+    ctx.fillStyle = "rgba(45, 110, 125, 0.25)";
+    ctx.beginPath();
+    ctx.ellipse(480, 445, 290, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawInactiveHazards() {
+    for (const hz of INACTIVE_HAZARDS) {
+      ctx.save();
+      ctx.fillStyle = "#263244";
+      ctx.strokeStyle = "#3b495e";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(hz.x - 42, hz.y - 12, 84, 24, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = "600 10px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(hz.label, hz.x, hz.y + 4);
+      ctx.restore();
+    }
+  }
+
+  function drawSunAndBeams() {
+    // Sun source
+    ctx.save();
+    const sunGlow = ctx.createRadialGradient(
+      SUN_ORIGIN.x, SUN_ORIGIN.y, 6,
+      SUN_ORIGIN.x, SUN_ORIGIN.y, 58
+    );
+    sunGlow.addColorStop(0, "#fef08a");
+    sunGlow.addColorStop(0.4, "rgba(250, 204, 21, 0.45)");
+    sunGlow.addColorStop(1, "rgba(250, 204, 21, 0)");
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(SUN_ORIGIN.x, SUN_ORIGIN.y, 58, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Incoming sunbeam to catoptric
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.85)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(SUN_ORIGIN.x, SUN_ORIGIN.y);
+    ctx.lineTo(MIRROR_POS.x, MIRROR_POS.y);
+    ctx.stroke();
+
+    // Reflected concentrated beam
+    if (state.beamHitPoint && state.mode !== "idle") {
+      ctx.strokeStyle = state.activeReceiverIndex >= 0 ? "#fde047" : "rgba(253, 224, 71, 0.65)";
+      ctx.lineWidth = state.activeReceiverIndex >= 0 ? 7 : 4;
+      ctx.beginPath();
+      ctx.moveTo(MIRROR_POS.x, MIRROR_POS.y);
+      ctx.lineTo(state.beamHitPoint.x, state.beamHitPoint.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCatoptric() {
+    // Vent-steam plume rising gently into the catoptric
+    for (let i = 0; i < 4; i++) {
+      const offset = ((state.time * 28 + i * 22) % 80);
+      ctx.fillStyle = `rgba(186, 230, 253, ${0.22 - offset / 400})`;
+      ctx.beginPath();
+      ctx.arc(
+        MIRROR_POS.x + Math.sin(state.time * 2 + i) * 6,
+        392 - offset,
+        12 + offset * 0.14,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    // Vent base
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(MIRROR_POS.x - 24, 386, 48, 16);
+
+    // High-contrast catoptric mirror
+    ctx.save();
+    ctx.translate(MIRROR_POS.x, MIRROR_POS.y);
+    ctx.rotate(state.mirrorAngle);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(-48, -7, 96, 14, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawReceivers() {
+    for (const rec of RECEIVERS) {
+      ctx.save();
+      ctx.fillStyle = rec.lit ? "#10b981" : "#1e293b";
+      ctx.strokeStyle = rec.lit ? "#6ee7b7" : "#f59e0b";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(rec.x, rec.y, rec.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Charge ring
+      if (rec.charge > 0) {
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(rec.x, rec.y, rec.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * rec.charge);
+        ctx.stroke();
       }
+      ctx.restore();
+    }
+  }
+
+  function drawHintAndOverlay() {
+    if (state.mode === "playing" && state.showHint) {
+      ctx.save();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(175, 210, 370, 38, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "600 13px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Drag or click to aim the catoptric onto a receiver", 360, 234);
+      ctx.restore();
+    }
+
+    if (state.mode === "idle" || state.mode === "cleared") {
+      ctx.save();
+      ctx.fillStyle = "rgba(9, 14, 28, 0.68)";
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+      ctx.textAlign = "center";
+      ctx.fillStyle = state.mode === "cleared" ? "#34d399" : "#f8fafc";
+      ctx.font = "700 28px Segoe UI, sans-serif";
+      ctx.fillText(
+        state.mode === "cleared" ? "BASIN RECEIVERS CHARGED!" : "GEYSER CATOPTRIC",
+        LOGICAL_W / 2,
+        LOGICAL_H / 2 - 12
+      );
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "15px Segoe UI, sans-serif";
+      ctx.fillText(
+        state.mode === "cleared"
+          ? "Press Restart or Retry to practice again"
+          : "Press Start Game to practice concentrating sunbeams",
+        LOGICAL_W / 2,
+        LOGICAL_H / 2 + 20
+      );
+      ctx.restore();
     }
   }
 
   function render() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawBoard();
-    drawSidePanel();
-    drawOverlay();
+    ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+    drawBackground();
+    drawInactiveHazards();
+    drawSunAndBeams();
+    drawCatoptric();
+    drawReceivers();
+    drawHintAndOverlay();
   }
 
   function gameLoop(timestamp) {
     const dt = state.lastTime ? Math.min(100, timestamp - state.lastTime) : 0;
     state.lastTime = timestamp;
-
     update(dt);
     render();
     requestAnimationFrame(gameLoop);
   }
 
-  loadPattern(1);
-  updateHud(0);
+  updateHud();
   requestAnimationFrame(gameLoop);
 })();
