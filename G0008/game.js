@@ -4,6 +4,7 @@
 
   const startBtn = document.getElementById("startBtn");
   const nextBtn = document.getElementById("nextBtn");
+  const muteBtn = document.getElementById("muteBtn");
   const retryBtn = document.getElementById("retryBtn");
   const levelValue = document.getElementById("levelValue");
   const timeValue = document.getElementById("timeValue");
@@ -72,6 +73,48 @@
 
   const heldKeys = new Set();
 
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freqStart, freqEnd, duration, type = "sine", gainPeak = 0.08, delay = 0) {
+    if (state.muted || !audioCtx) return;
+    const now = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    osc.frequency.linearRampToValueAtTime(freqEnd, now + duration);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function playValidCue() {
+    playTone(520, 780, 0.11, "sine", 0.08);
+  }
+
+  function playWarningCue() {
+    playTone(190, 140, 0.16, "sawtooth", 0.07);
+  }
+
+  function playCompleteCue() {
+    playTone(523, 523, 0.12, "triangle", 0.09, 0);
+    playTone(659, 659, 0.12, "triangle", 0.09, 0.1);
+    playTone(784, 784, 0.22, "triangle", 0.1, 0.2);
+  }
+
   const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const state = {
@@ -90,6 +133,7 @@
     lastFeedback: "",
     successPulse: 0,
     invalidFlash: 0,
+    muted: false,
     current: null,
     next: null,
     hazard: { active: false, row: 6, col: 0, dir: 1, timer: 0, interval: 420 },
@@ -230,9 +274,11 @@
     if (hadWrongCell) {
       state.invalidFlash = 1;
       state.lastFeedback = "Wrong entry: cell outside target pattern";
+      playWarningCue();
     } else {
       state.successPulse = 1;
       state.lastFeedback = "Legal placement";
+      playValidCue();
     }
     updateHud(pct, wrong);
 
@@ -275,6 +321,7 @@
         ? "Target pattern reproduced with 0 errors."
         : "Both dual targets matched with 0 errors past the moving hazard!";
       state.mode = "cleared";
+      playCompleteCue();
       if (state.level === 1) nextBtn.hidden = false;
       return;
     }
@@ -297,6 +344,7 @@
   }
 
   function startLevel(levelNum) {
+    ensureAudio();
     state.mode = "playing";
     state.level = levelNum;
     state.playerAttempt = createEmptyGrid();
@@ -409,6 +457,12 @@
   window.addEventListener("blur", () => heldKeys.clear());
   startBtn.addEventListener("click", startGame);
   nextBtn.addEventListener("click", () => startLevel(2));
+  muteBtn.addEventListener("click", () => {
+    ensureAudio();
+    state.muted = !state.muted;
+    muteBtn.textContent = state.muted ? "Muted" : "Sound On";
+    muteBtn.setAttribute("aria-pressed", String(state.muted));
+  });
   retryBtn.addEventListener("click", () => startLevel(state.level));
 
   function update(dt) {
