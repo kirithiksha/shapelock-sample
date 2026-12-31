@@ -3,6 +3,7 @@
   const ctx = canvas.getContext("2d");
 
   const startBtn = document.getElementById("startBtn");
+  const nextBtn = document.getElementById("nextBtn");
   const retryBtn = document.getElementById("retryBtn");
   const levelValue = document.getElementById("levelValue");
   const timeValue = document.getElementById("timeValue");
@@ -31,13 +32,28 @@
     { name: "L", color: "#fb923c", matrix: [[1, 0], [1, 0], [1, 1]] }
   ];
 
-  // Expected Level 1 layout kept separate from playerAttempt
-  const LEVEL_1_PATTERN = {
-    name: "Twin Pillars",
-    cells: [
-      [10, 2], [11, 2], [10, 3], [11, 3],
-      [10, 4], [11, 4], [10, 5], [11, 5]
-    ]
+  // Separate Level 1 and Level 2 configurations
+  const LEVELS = {
+    1: {
+      name: "Twin Pillars",
+      dropInterval: 650,
+      hasHazard: false,
+      targets: [
+        [10, 2], [11, 2], [10, 3], [11, 3],
+        [10, 4], [11, 4], [10, 5], [11, 5]
+      ]
+    },
+    2: {
+      name: "Dual Targets",
+      dropInterval: 540,
+      hasHazard: true,
+      targets: [
+        // Left simultaneous target
+        [10, 0], [11, 0], [10, 1], [11, 1],
+        // Right simultaneous target
+        [10, 6], [11, 6], [10, 7], [11, 7]
+      ]
+    }
   };
 
   const heldKeys = new Set();
@@ -57,6 +73,7 @@
     lastFeedback: "",
     current: null,
     next: null,
+    hazard: { active: false, row: 6, col: 0, dir: 1, timer: 0, interval: 420 },
     dropTimer: 0,
     dropInterval: 650,
     lastTime: 0
@@ -66,12 +83,22 @@
     return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
   }
 
-  function loadExpectedLayout() {
+  function loadExpectedLayout(levelNum = state.level) {
+    const cfg = LEVELS[levelNum] || LEVELS[1];
     state.expectedLayout = createEmptyGrid();
-    state.expectedCount = LEVEL_1_PATTERN.cells.length;
-    for (const [r, c] of LEVEL_1_PATTERN.cells) {
+    state.expectedCount = cfg.targets.length;
+    for (const [r, c] of cfg.targets) {
       state.expectedLayout[r][c] = 1;
     }
+    state.dropInterval = cfg.dropInterval;
+    state.hazard = {
+      active: cfg.hasHazard,
+      row: 6,
+      col: 0,
+      dir: 1,
+      timer: 0,
+      interval: 420
+    };
   }
 
   function randomPiece() {
@@ -105,6 +132,9 @@
         const nc = piece.col + c + offsetCol;
         if (nc < 0 || nc >= COLS || nr >= ROWS) return true;
         if (nr >= 0 && state.playerAttempt[nr][nc]) return true;
+        if (state.hazard.active && nr === state.hazard.row && (nc === state.hazard.col || nc === state.hazard.col + 1)) {
+          return true;
+        }
       }
     }
     return false;
@@ -185,8 +215,11 @@
 
     if (pct === 100 && wrong === 0) {
       state.hudFrozen = true;
-      state.resultReason = "Target pattern reproduced with 0 errors.";
+      state.resultReason = state.level === 1
+        ? "Target pattern reproduced with 0 errors."
+        : "Dual targets matched past the moving hazard!";
       state.mode = "cleared";
+      if (state.level === 1) nextBtn.hidden = false;
       return;
     }
 
@@ -207,9 +240,9 @@
     matchValue.textContent = `${pct}%`;
   }
 
-  function startGame() {
+  function startLevel(levelNum) {
     state.mode = "playing";
-    state.level = 1;
+    state.level = levelNum;
     state.playerAttempt = createEmptyGrid();
     state.creditedCells = createEmptyGrid();
     state.matchedCount = 0;
@@ -220,11 +253,16 @@
     state.lastFeedback = "";
     state.dropTimer = 0;
     heldKeys.clear();
-    loadExpectedLayout();
+    nextBtn.hidden = true;
+    loadExpectedLayout(levelNum);
     state.next = randomPiece();
     state.current = randomPiece();
     startBtn.textContent = "Restart";
     updateHud(0, 0);
+  }
+
+  function startGame() {
+    startLevel(1);
   }
 
   function moveHorizontal(dc) {
@@ -311,13 +349,28 @@
   window.addEventListener("keyup", (e) => heldKeys.delete(e.code));
   window.addEventListener("blur", () => heldKeys.clear());
   startBtn.addEventListener("click", startGame);
-  retryBtn.addEventListener("click", startGame);
+  nextBtn.addEventListener("click", () => startLevel(2));
+  retryBtn.addEventListener("click", () => startLevel(state.level));
 
   function update(dt) {
     if (state.mode !== "playing") return;
     state.elapsedMs += dt;
     const pct = state.expectedCount > 0 ? Math.round((state.matchedCount / state.expectedCount) * 100) : 0;
     updateHud(pct, state.wrongEntries);
+
+    if (state.hazard.active) {
+      state.hazard.timer += dt;
+      if (state.hazard.timer >= state.hazard.interval) {
+        state.hazard.timer = 0;
+        const nextCol = state.hazard.col + state.hazard.dir;
+        if (nextCol < 0 || nextCol > COLS - 2) {
+          state.hazard.dir *= -1;
+        } else {
+          state.hazard.col = nextCol;
+        }
+      }
+    }
+
     state.dropTimer += dt;
     if (state.dropTimer >= state.dropInterval) {
       state.dropTimer = 0;
@@ -368,6 +421,16 @@
       }
     }
 
+    if (state.hazard.active) {
+      const hx = BOARD_X + state.hazard.col * CELL;
+      const hy = BOARD_Y + state.hazard.row * CELL;
+      ctx.fillStyle = "rgba(249, 115, 22, 0.9)";
+      ctx.strokeStyle = "#fdba74";
+      ctx.lineWidth = 2;
+      ctx.fillRect(hx + 2, hy + 4, CELL * 2 - 4, CELL - 8);
+      ctx.strokeRect(hx + 2, hy + 4, CELL * 2 - 4, CELL - 8);
+    }
+
     if (state.current && state.mode === "playing") {
       const { matrix, row, col, color } = state.current;
       for (let r = 0; r < matrix.length; r++) {
@@ -380,9 +443,10 @@
     }
 
     // Expected pattern panel
+    const levelCfg = LEVELS[state.level] || LEVELS[1];
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "700 15px Segoe UI, sans-serif";
-    ctx.fillText(`TARGET: ${LEVEL_1_PATTERN.name}`, TARGET_X, 66);
+    ctx.fillText(`TARGET: ${levelCfg.name}`, TARGET_X, 66);
     ctx.fillStyle = "#0f172a";
     ctx.fillRect(TARGET_X, TARGET_Y, COLS * TARGET_CELL, ROWS * TARGET_CELL);
     for (let r = 0; r < ROWS; r++) {
@@ -436,7 +500,7 @@
       ctx.fillStyle = state.mode === "cleared" ? "#34d399" : state.mode === "gameover" ? "#f87171" : "#f8fafc";
       ctx.font = "700 24px Segoe UI, sans-serif";
       ctx.fillText(
-        state.mode === "cleared" ? "LEVEL 1 CLEARED!" : state.mode === "gameover" ? "STACK OVERFLOW" : "SHAPELOCK",
+        state.mode === "cleared" ? `LEVEL ${state.level} CLEARED!` : state.mode === "gameover" ? "STACK OVERFLOW" : "SHAPELOCK",
         BOARD_X + BOARD_W / 2,
         BOARD_Y + 188
       );
