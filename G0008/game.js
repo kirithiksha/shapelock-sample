@@ -322,7 +322,11 @@
         : "Both dual targets matched with 0 errors past the moving hazard!";
       state.mode = "cleared";
       playCompleteCue();
-      if (state.level === 1) nextBtn.hidden = false;
+      if (state.level === 1) {
+        nextBtn.hidden = false;
+      } else {
+        startBtn.textContent = "Play Again";
+      }
       return;
     }
 
@@ -660,15 +664,19 @@
     ctx.restore();
   }
 
+  let rafId = null;
+
   function gameLoop(timestamp) {
     const dt = state.lastTime ? Math.min(100, timestamp - state.lastTime) : 0;
     state.lastTime = timestamp;
     update(dt);
     render();
-    requestAnimationFrame(gameLoop);
+    rafId = requestAnimationFrame(gameLoop);
   }
 
   loadExpectedLayout();
   updateHud(0, 0);
-  requestAnimationFrame(gameLoop);
+  if (rafId === null) {
+    rafId = requestAnimationFrame(gameLoop);
+  }
 })();
