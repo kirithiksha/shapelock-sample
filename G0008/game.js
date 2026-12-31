@@ -56,6 +56,11 @@
       name: "Dual Targets",
       dropInterval: 540,
       hasHazard: true,
+      hazardInterval: 460,
+      openWindowCols: [2, 4],
+      maxWrongEntries: 0,
+      strictPrecision: true,
+      dualTargetRequired: true,
       targets: [
         // Left simultaneous target
         [10, 0], [11, 0], [10, 1], [11, 1],
@@ -107,7 +112,7 @@
       col: 0,
       dir: 1,
       timer: 0,
-      interval: 420
+      interval: cfg.hazardInterval || 460
     };
   }
 
@@ -471,8 +476,9 @@
       ctx.fillRect(hx + 2, hy + 4, CELL * 2 - 4, CELL - 8);
       ctx.strokeRect(hx + 2, hy + 4, CELL * 2 - 4, CELL - 8);
 
-      // Overlap window indicator: open when hazard is in middle cols (2..4)
-      const overlapOpen = state.hazard.col >= 2 && state.hazard.col <= 4;
+      // Overlap window indicator from level config
+      const [winMin, winMax] = LEVELS[state.level]?.openWindowCols || [2, 4];
+      const overlapOpen = state.hazard.col >= winMin && state.hazard.col <= winMax;
       ctx.fillStyle = overlapOpen ? "#34d399" : "#f59e0b";
       ctx.font = "700 12px Segoe UI, sans-serif";
       ctx.fillText(
