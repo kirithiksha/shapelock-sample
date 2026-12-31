@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G0008 — ShapeLock</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="game-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="badge">G0008</span>
+        <h1>ShapeLock</h1>
+      </div>
+      <div class="hud">
+        <div class="stat">
+          <span class="label">LEVEL</span>
+          <span id="levelValue" class="value">1</span>
+        </div>
+        <div class="stat">
+          <span class="label">SCORE</span>
+          <span id="scoreValue" class="value">0</span>
+        </div>
+        <div class="stat">
+          <span class="label">MATCH</span>
+          <span id="matchValue" class="value">0%</span>
+        </div>
+      </div>
+      <button id="startBtn" class="start-btn" type="button">Start Game</button>
+    </header>
+
+    <section class="stage-wrap">
+      <canvas id="gameCanvas" width="760" height="520" aria-label="ShapeLock Puzzle Canvas"></canvas>
+    </section>
+
+    <footer class="controls-bar">
+      <span><strong>← / →</strong> Move</span>
+      <span><strong>↑ / W</strong> Rotate</span>
+      <span><strong>↓ / S</strong> Soft Drop</span>
+      <span><strong>Space</strong> Hard Drop</span>
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
