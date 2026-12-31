@@ -32,6 +32,15 @@
     { name: "L", color: "#fb923c", matrix: [[1, 0], [1, 0], [1, 1]] }
   ];
 
+  // Separate Level 2 constraint object (does not alter Level 1)
+  const LEVEL_2_CONSTRAINTS = {
+    strictPrecision: true,
+    maxWrongEntries: 0,
+    dualTargetRequired: true,
+    leftCols: [0, 1],
+    rightCols: [6, 7]
+  };
+
   // Separate Level 1 and Level 2 configurations
   const LEVELS = {
     1: {
@@ -212,6 +221,29 @@
       ? "Wrong entry: cell outside target pattern"
       : "Legal placement";
     updateHud(pct, wrong);
+
+    if (state.level === 2 && LEVEL_2_CONSTRAINTS.strictPrecision && wrong > LEVEL_2_CONSTRAINTS.maxWrongEntries) {
+      state.hudFrozen = true;
+      state.resultReason = "Precision constraint failed: out-of-target cell in Level 2.";
+      state.mode = "gameover";
+      return;
+    }
+
+    if (state.level === 2 && LEVEL_2_CONSTRAINTS.dualTargetRequired) {
+      let leftFilled = 0;
+      let rightFilled = 0;
+      for (let r = 0; r < ROWS; r++) {
+        for (const c of LEVEL_2_CONSTRAINTS.leftCols) {
+          if (state.expectedLayout[r][c] === 1 && state.playerAttempt[r][c]?.valid) leftFilled++;
+        }
+        for (const c of LEVEL_2_CONSTRAINTS.rightCols) {
+          if (state.expectedLayout[r][c] === 1 && state.playerAttempt[r][c]?.valid) rightFilled++;
+        }
+      }
+      state.lastFeedback = hadWrongCell
+        ? "Precision breach!"
+        : `Dual Targets — L:${leftFilled}/4 R:${rightFilled}/4`;
+    }
 
     if (pct === 100 && wrong === 0) {
       state.hudFrozen = true;
