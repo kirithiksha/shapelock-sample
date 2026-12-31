@@ -5,6 +5,7 @@
   const startBtn = document.getElementById("startBtn");
   const retryBtn = document.getElementById("retryBtn");
   const levelValue = document.getElementById("levelValue");
+  const timeValue = document.getElementById("timeValue");
   const scoreValue = document.getElementById("scoreValue");
   const matchValue = document.getElementById("matchValue");
 
@@ -50,6 +51,8 @@
     creditedCells: createEmptyGrid(), // prevents double credit per target cell
     matchedCount: 0,
     wrongEntries: 0,
+    elapsedMs: 0,
+    hudFrozen: false,
     lastFeedback: "",
     current: null,
     next: null,
@@ -178,6 +181,7 @@
     updateHud(pct, wrong);
 
     if (pct === 100 && wrong === 0) {
+      state.hudFrozen = true;
       state.mode = "cleared";
       return;
     }
@@ -185,12 +189,15 @@
     state.current = state.next || randomPiece();
     state.next = randomPiece();
     if (collides(state.current, 0, 0)) {
+      state.hudFrozen = true;
       state.mode = "gameover";
     }
   }
 
   function updateHud(pct = 0, wrong = state.wrongEntries) {
+    if (state.hudFrozen) return;
     levelValue.textContent = String(state.level);
+    timeValue.textContent = `${(state.elapsedMs / 1000).toFixed(1)}s`;
     scoreValue.textContent = String(wrong);
     matchValue.textContent = `${pct}%`;
   }
@@ -202,6 +209,8 @@
     state.creditedCells = createEmptyGrid();
     state.matchedCount = 0;
     state.wrongEntries = 0;
+    state.elapsedMs = 0;
+    state.hudFrozen = false;
     state.lastFeedback = "";
     state.dropTimer = 0;
     loadExpectedLayout();
@@ -295,6 +304,9 @@
 
   function update(dt) {
     if (state.mode !== "playing") return;
+    state.elapsedMs += dt;
+    const pct = state.expectedCount > 0 ? Math.round((state.matchedCount / state.expectedCount) * 100) : 0;
+    updateHud(pct, state.wrongEntries);
     state.dropTimer += dt;
     if (state.dropTimer >= state.dropInterval) {
       state.dropTimer = 0;
@@ -380,6 +392,31 @@
       ctx.font = "600 13px Segoe UI, sans-serif";
       ctx.fillText(state.lastFeedback, TARGET_X, TARGET_Y + ROWS * TARGET_CELL + 28);
     }
+
+    // Compact two-step Level 1 HUD guide
+    const stepX = 724;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(stepX, 96, 200, 128, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "700 12px Segoe UI, sans-serif";
+    ctx.fillText("STEP 1: MOVE & ROTATE", stepX + 14, 122);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "12px Segoe UI, sans-serif";
+    ctx.fillText("Align falling shapes", stepX + 14, 142);
+
+    ctx.fillStyle = "#34d399";
+    ctx.font = "700 12px Segoe UI, sans-serif";
+    ctx.fillText("STEP 2: MATCH TARGET", stepX + 14, 174);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "12px Segoe UI, sans-serif";
+    ctx.fillText("Avoid static obstacles", stepX + 14, 194);
+    ctx.fillText("and fill glowing cells", stepX + 14, 210);
 
     if (state.mode !== "playing") {
       ctx.fillStyle = "rgba(9, 14, 28, 0.72)";
