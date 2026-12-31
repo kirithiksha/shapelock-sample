@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>G0008 — Geyser Catoptric</title>
+  <title>G0008 — ShapeLock</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,20 +11,20 @@
     <header class="top-bar">
       <div class="brand">
         <span class="badge">G0008</span>
-        <h1>Geyser Catoptric</h1>
+        <h1>ShapeLock</h1>
       </div>
       <div class="hud">
         <div class="stat">
-          <span class="label">STAGE</span>
+          <span class="label">LEVEL</span>
           <span id="levelValue" class="value">1</span>
         </div>
         <div class="stat">
-          <span class="label">CHARGE</span>
-          <span id="scoreValue" class="value">0%</span>
+          <span class="label">ERRORS</span>
+          <span id="scoreValue" class="value">0</span>
         </div>
         <div class="stat">
-          <span class="label">RECEIVERS</span>
-          <span id="matchValue" class="value">0/2</span>
+          <span class="label">MATCH</span>
+          <span id="matchValue" class="value">0%</span>
         </div>
       </div>
       <div class="actions">
@@ -38,9 +38,11 @@
     </section>
 
     <footer class="controls-bar">
-      <span><strong>← / A</strong> or <strong>Click Left</strong> Tilt -Step</span>
-      <span><strong>→ / D</strong> or <strong>Click Right</strong> Tilt +Step</span>
-      <span><strong>Tab / 1-2</strong> or <strong>Click Rig</strong> Select Rig</span>
+      <span><strong>← / →</strong> Move</span>
+      <span><strong>↑ / W</strong> Rotate</span>
+      <span><strong>↓ / S</strong> Soft Drop</span>
+      <span><strong>Space</strong> Hard Drop</span>
+      <span><strong>Click</strong> Move / Drop</span>
     </footer>
   </main>
 
