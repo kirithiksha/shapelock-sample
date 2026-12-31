@@ -27,11 +27,14 @@
           <span id="matchValue" class="value">0%</span>
         </div>
       </div>
-      <button id="startBtn" class="start-btn" type="button">Start Game</button>
+      <div class="actions">
+        <button id="startBtn" class="start-btn" type="button">Start Game</button>
+        <button id="retryBtn" class="retry-btn" type="button">Retry</button>
+      </div>
     </header>
 
     <section class="stage-wrap">
-      <canvas id="gameCanvas" width="760" height="520" aria-label="ShapeLock Puzzle Canvas"></canvas>
+      <canvas id="gameCanvas" width="960" height="540" aria-label="ShapeLock Puzzle Canvas"></canvas>
     </section>
 
     <footer class="controls-bar">
@@ -39,6 +42,7 @@
       <span><strong>↑ / W</strong> Rotate</span>
       <span><strong>↓ / S</strong> Soft Drop</span>
       <span><strong>Space</strong> Hard Drop</span>
+      <span><strong>Click</strong> Move / Drop</span>
     </footer>
   </main>
 

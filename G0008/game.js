@@ -3,21 +3,25 @@
   const ctx = canvas.getContext("2d");
 
   const startBtn = document.getElementById("startBtn");
+  const retryBtn = document.getElementById("retryBtn");
   const levelValue = document.getElementById("levelValue");
   const scoreValue = document.getElementById("scoreValue");
   const matchValue = document.getElementById("matchValue");
 
+  const LOGICAL_W = 960;
+  const LOGICAL_H = 540;
+
   const COLS = 8;
   const ROWS = 12;
-  const CELL = 36;
-  const BOARD_X = 48;
-  const BOARD_Y = 44;
+  const CELL = 38;
+  const BOARD_X = 96;
+  const BOARD_Y = 42;
   const BOARD_W = COLS * CELL;
   const BOARD_H = ROWS * CELL;
 
   const TARGET_CELL = 24;
-  const TARGET_X = 430;
-  const TARGET_Y = 92;
+  const TARGET_X = 510;
+  const TARGET_Y = 96;
 
   const SHAPES = [
     { name: "I", color: "#38bdf8", matrix: [[1, 1, 1, 1]] },
@@ -273,6 +277,35 @@
   });
 
   startBtn.addEventListener("click", startGame);
+  retryBtn.addEventListener("click", startGame);
+
+  function mapPointerToCanvas(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = LOGICAL_W / rect.width;
+    const scaleY = LOGICAL_H / rect.height;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY
+    };
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    const pos = mapPointerToCanvas(e.clientX, e.clientY);
+    if (state.mode !== "playing" || !state.current) return;
+
+    if (
+      pos.x >= BOARD_X &&
+      pos.x <= BOARD_X + BOARD_W &&
+      pos.y >= BOARD_Y &&
+      pos.y <= BOARD_Y + BOARD_H
+    ) {
+      const clickedCol = Math.floor((pos.x - BOARD_X) / CELL);
+      const centerCol = state.current.col + Math.floor(state.current.matrix[0].length / 2);
+      if (clickedCol < centerCol) tryMove(-1);
+      else if (clickedCol > centerCol) tryMove(1);
+      else hardDrop();
+    }
+  });
 
   function drawCell(x, y, size, color, alpha = 1) {
     ctx.save();
