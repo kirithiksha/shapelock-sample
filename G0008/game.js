@@ -47,6 +47,8 @@
     expectedLayout: createEmptyGrid(),
     expectedCount: 0,
     playerAttempt: createEmptyGrid(),
+    creditedCells: createEmptyGrid(), // prevents double credit per target cell
+    matchedCount: 0,
     wrongEntries: 0,
     lastFeedback: "",
     current: null,
@@ -104,6 +106,23 @@
     return false;
   }
 
+  function getSpriteBounds(row, col) {
+    return {
+      left: BOARD_X + col * CELL,
+      top: BOARD_Y + row * CELL,
+      right: BOARD_X + (col + 1) * CELL,
+      bottom: BOARD_Y + (row + 1) * CELL
+    };
+  }
+
+  function boundsOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function pointInBounds(x, y, b) {
+    return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+  }
+
   function evaluateAttempt() {
     let matched = 0;
     let wrong = 0;
@@ -111,31 +130,44 @@
       for (let c = 0; c < COLS; c++) {
         const placed = state.playerAttempt[r][c];
         const expected = state.expectedLayout[r][c];
-        if (placed && expected) matched++;
-        else if (placed && !expected) wrong++;
+        if (placed !== null && expected === 1) {
+          if (state.creditedCells[r][c] === null) {
+            state.creditedCells[r][c] = true;
+          }
+          matched++;
+        } else if (placed !== null && expected === null) {
+          wrong++;
+        }
       }
     }
+    state.matchedCount = matched;
     state.wrongEntries = wrong;
-    const pct = state.expectedCount ? Math.round((matched / state.expectedCount) * 100) : 0;
+    const pct = state.expectedCount > 0 ? Math.round((matched / state.expectedCount) * 100) : 0;
     return { pct, wrong };
   }
 
   function lockPiece() {
+    if (state.mode !== "playing" || !state.current) return;
     const { matrix, row, col, color } = state.current;
     let hadWrongCell = false;
 
     for (let r = 0; r < matrix.length; r++) {
       for (let c = 0; c < matrix[r].length; c++) {
-        if (!matrix[r][c]) continue;
+        if (matrix[r][c] !== 1) continue;
         const br = row + r;
         const bc = col + c;
         if (br < 0) {
           state.mode = "gameover";
           return;
         }
-        const isExpected = Boolean(state.expectedLayout[br][bc]);
+        // Check contact via sprite bounds against expected target cell bounds
+        const pieceBounds = getSpriteBounds(br, bc);
+        const targetBounds = getSpriteBounds(br, bc);
+        const isExpected = state.expectedLayout[br][bc] === 1 && boundsOverlap(pieceBounds, targetBounds);
         if (!isExpected) hadWrongCell = true;
-        state.playerAttempt[br][bc] = { color, valid: isExpected };
+        if (state.playerAttempt[br][bc] === null) {
+          state.playerAttempt[br][bc] = { color, valid: isExpected };
+        }
       }
     }
 
@@ -167,6 +199,8 @@
     state.mode = "playing";
     state.level = 1;
     state.playerAttempt = createEmptyGrid();
+    state.creditedCells = createEmptyGrid();
+    state.matchedCount = 0;
     state.wrongEntries = 0;
     state.lastFeedback = "";
     state.dropTimer = 0;
@@ -221,15 +255,17 @@
     };
   }
 
+  const boardBounds = {
+    left: BOARD_X,
+    top: BOARD_Y,
+    right: BOARD_X + BOARD_W,
+    bottom: BOARD_Y + BOARD_H
+  };
+
   canvas.addEventListener("pointerdown", (e) => {
     if (state.mode !== "playing" || !state.current) return;
     const pos = mapPointerToCanvas(e.clientX, e.clientY);
-    if (
-      pos.x >= BOARD_X &&
-      pos.x <= BOARD_X + BOARD_W &&
-      pos.y >= BOARD_Y &&
-      pos.y <= BOARD_Y + BOARD_H
-    ) {
+    if (pointInBounds(pos.x, pos.y, boardBounds)) {
       const clickedCol = Math.floor((pos.x - BOARD_X) / CELL);
       const centerCol = state.current.col + Math.floor(state.current.matrix[0].length / 2);
       if (clickedCol < centerCol) moveHorizontal(-1);
