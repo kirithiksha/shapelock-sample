@@ -258,11 +258,14 @@
     }
 
     const bothTargetsDone = state.level !== 2 || (state.dualTargets.leftDone && state.dualTargets.rightDone);
-    if (pct === 100 && wrong === 0 && bothTargetsDone) {
+    const precisionMet = wrong === 0;
+    const allCellsMatched = pct === 100;
+
+    if (allCellsMatched && precisionMet && bothTargetsDone && state.mode === "playing") {
       state.hudFrozen = true;
       state.resultReason = state.level === 1
         ? "Target pattern reproduced with 0 errors."
-        : "Dual targets matched past the moving hazard!";
+        : "Both dual targets matched with 0 errors past the moving hazard!";
       state.mode = "cleared";
       if (state.level === 1) nextBtn.hidden = false;
       return;
