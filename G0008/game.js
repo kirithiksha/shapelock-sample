@@ -66,10 +66,12 @@
     { x: 645, y: 105, label: "LOCKED SHUTTER" }
   ];
 
+  const TILT_STEP = 0.06;
+  const heldKeys = new Set();
+
   const state = {
     mode: "idle", // idle | playing | cleared | gameover
     selectedRigId: null,
-    dragging: false,
     showHint: true,
     time: 0,
     lastTime: 0,
@@ -117,13 +119,24 @@
     matchValue.textContent = `${completedCount}/${receivers.length}`;
   }
 
-  function aimRigAt(rig, px, py) {
-    const dx = px - rig.position.x;
-    const dy = py - rig.position.y;
-    const desiredReflect = Math.atan2(dy, dx);
-    const inDir = Math.atan2(rig.position.y - SUN_ORIGIN.y, rig.position.x - SUN_ORIGIN.x);
-    const normalAngle = (desiredReflect + inDir + Math.PI) / 2;
-    rig.angle = normalAngle + Math.PI / 2;
+  function selectRig(rigId) {
+    state.selectedRigId = rigId;
+    for (const r of rigs) {
+      if (r.state !== "completed") {
+        r.state = r.id === rigId ? "selected" : "idle";
+      }
+    }
+  }
+
+  function tiltSelectedRig(direction) {
+    if (state.mode !== "playing") return;
+    const activeRig = rigs.find((r) => r.id === state.selectedRigId);
+    if (!activeRig || activeRig.state === "completed") return;
+    activeRig.angle += direction * TILT_STEP;
+  }
+
+  function clearHeldInput() {
+    heldKeys.clear();
   }
 
   canvas.addEventListener("pointerdown", (e) => {
@@ -133,48 +146,46 @@
     for (const rig of rigs) {
       const dist = Math.hypot(pos.x - rig.position.x, pos.y - rig.position.y);
       if (dist <= rig.shape.hitRadius) {
-        state.selectedRigId = rig.id;
-        for (const r of rigs) {
-          if (r.state !== "completed") {
-            r.state = r.id === rig.id ? "selected" : "idle";
-          }
-        }
-        state.dragging = true;
+        selectRig(rig.id);
         return;
       }
     }
 
     const activeRig = rigs.find((r) => r.id === state.selectedRigId);
-    if (activeRig && activeRig.state !== "completed") {
-      state.dragging = true;
-      aimRigAt(activeRig, pos.x, pos.y);
+    if (activeRig) {
+      tiltSelectedRig(pos.x < activeRig.position.x ? -1 : 1);
     }
-  });
-
-  window.addEventListener("pointermove", (e) => {
-    if (!state.dragging || state.mode !== "playing") return;
-    const activeRig = rigs.find((r) => r.id === state.selectedRigId);
-    if (!activeRig || activeRig.state === "completed") return;
-    const pos = mapPointerToCanvas(e.clientX, e.clientY);
-    aimRigAt(activeRig, pos.x, pos.y);
-  });
-
-  window.addEventListener("pointerup", () => {
-    state.dragging = false;
   });
 
   window.addEventListener("keydown", (e) => {
     if (state.mode !== "playing") return;
-    const activeRig = rigs.find((r) => r.id === state.selectedRigId);
-    if (!activeRig || activeRig.state === "completed") return;
+    if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD", "Tab", "Digit1", "Digit2"].includes(e.code)) {
+      e.preventDefault();
+    }
+    if (heldKeys.has(e.code)) return;
+    heldKeys.add(e.code);
 
     if (e.code === "ArrowLeft" || e.code === "KeyA") {
-      e.preventDefault();
-      activeRig.angle -= 0.06;
+      tiltSelectedRig(-1);
     } else if (e.code === "ArrowRight" || e.code === "KeyD") {
-      e.preventDefault();
-      activeRig.angle += 0.06;
+      tiltSelectedRig(1);
+    } else if (e.code === "Digit1") {
+      selectRig(rigs[0].id);
+    } else if (e.code === "Digit2") {
+      selectRig(rigs[1].id);
+    } else if (e.code === "Tab") {
+      const idx = rigs.findIndex((r) => r.id === state.selectedRigId);
+      selectRig(rigs[(idx + 1) % rigs.length].id);
     }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    heldKeys.delete(e.code);
+  });
+
+  window.addEventListener("blur", clearHeldInput);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeldInput();
   });
 
   startBtn.addEventListener("click", startGame);
