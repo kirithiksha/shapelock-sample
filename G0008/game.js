@@ -53,6 +53,7 @@
     wrongEntries: 0,
     elapsedMs: 0,
     hudFrozen: false,
+    resultReason: "",
     lastFeedback: "",
     current: null,
     next: null,
@@ -160,6 +161,8 @@
         const br = row + r;
         const bc = col + c;
         if (br < 0) {
+          state.hudFrozen = true;
+          state.resultReason = "Stack reached the top of the board.";
           state.mode = "gameover";
           return;
         }
@@ -182,6 +185,7 @@
 
     if (pct === 100 && wrong === 0) {
       state.hudFrozen = true;
+      state.resultReason = "Target pattern reproduced with 0 errors.";
       state.mode = "cleared";
       return;
     }
@@ -190,6 +194,7 @@
     state.next = randomPiece();
     if (collides(state.current, 0, 0)) {
       state.hudFrozen = true;
+      state.resultReason = "No room left to spawn the next shape.";
       state.mode = "gameover";
     }
   }
@@ -211,8 +216,10 @@
     state.wrongEntries = 0;
     state.elapsedMs = 0;
     state.hudFrozen = false;
+    state.resultReason = "";
     state.lastFeedback = "";
     state.dropTimer = 0;
+    heldKeys.clear();
     loadExpectedLayout();
     state.next = randomPiece();
     state.current = randomPiece();
@@ -286,6 +293,10 @@
   window.addEventListener("keydown", (e) => {
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) {
       e.preventDefault();
+    }
+    if (e.code === "KeyR") {
+      startGame();
+      return;
     }
     if (state.mode !== "playing" || heldKeys.has(e.code)) return;
     heldKeys.add(e.code);
@@ -427,8 +438,16 @@
       ctx.fillText(
         state.mode === "cleared" ? "LEVEL 1 CLEARED!" : state.mode === "gameover" ? "STACK OVERFLOW" : "SHAPELOCK",
         BOARD_X + BOARD_W / 2,
-        BOARD_Y + 200
+        BOARD_Y + 188
       );
+      if (state.resultReason) {
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "13px Segoe UI, sans-serif";
+        ctx.fillText(state.resultReason, BOARD_X + BOARD_W / 2, BOARD_Y + 216);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "12px Segoe UI, sans-serif";
+        ctx.fillText("Press Retry or R to reset", BOARD_X + BOARD_W / 2, BOARD_Y + 238);
+      }
       ctx.textAlign = "left";
     }
   }
