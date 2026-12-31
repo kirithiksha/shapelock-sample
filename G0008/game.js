@@ -76,6 +76,7 @@
     creditedCells: createEmptyGrid(), // prevents double credit per target cell
     matchedCount: 0,
     wrongEntries: 0,
+    dualTargets: { leftCount: 0, rightCount: 0, leftDone: false, rightDone: false },
     elapsedMs: 0,
     hudFrozen: false,
     resultReason: "",
@@ -240,12 +241,19 @@
           if (state.expectedLayout[r][c] === 1 && state.playerAttempt[r][c]?.valid) rightFilled++;
         }
       }
+      state.dualTargets = {
+        leftCount: leftFilled,
+        rightCount: rightFilled,
+        leftDone: leftFilled === 4,
+        rightDone: rightFilled === 4
+      };
       state.lastFeedback = hadWrongCell
         ? "Precision breach!"
         : `Dual Targets — L:${leftFilled}/4 R:${rightFilled}/4`;
     }
 
-    if (pct === 100 && wrong === 0) {
+    const bothTargetsDone = state.level !== 2 || (state.dualTargets.leftDone && state.dualTargets.rightDone);
+    if (pct === 100 && wrong === 0 && bothTargetsDone) {
       state.hudFrozen = true;
       state.resultReason = state.level === 1
         ? "Target pattern reproduced with 0 errors."
@@ -279,6 +287,7 @@
     state.creditedCells = createEmptyGrid();
     state.matchedCount = 0;
     state.wrongEntries = 0;
+    state.dualTargets = { leftCount: 0, rightCount: 0, leftDone: false, rightDone: false };
     state.elapsedMs = 0;
     state.hudFrozen = false;
     state.resultReason = "";
@@ -461,6 +470,16 @@
       ctx.lineWidth = 2;
       ctx.fillRect(hx + 2, hy + 4, CELL * 2 - 4, CELL - 8);
       ctx.strokeRect(hx + 2, hy + 4, CELL * 2 - 4, CELL - 8);
+
+      // Overlap window indicator: open when hazard is in middle cols (2..4)
+      const overlapOpen = state.hazard.col >= 2 && state.hazard.col <= 4;
+      ctx.fillStyle = overlapOpen ? "#34d399" : "#f59e0b";
+      ctx.font = "700 12px Segoe UI, sans-serif";
+      ctx.fillText(
+        overlapOpen ? "WINDOW: BOTH TARGETS OPEN" : "WINDOW: HAZARD BLOCKING SIDE",
+        TARGET_X,
+        TARGET_Y + ROWS * TARGET_CELL + 50
+      );
     }
 
     if (state.current && state.mode === "playing") {
