@@ -72,6 +72,8 @@
 
   const heldKeys = new Set();
 
+  const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   const state = {
     mode: "idle", // idle | playing | cleared | gameover
     level: 1,
@@ -86,6 +88,8 @@
     hudFrozen: false,
     resultReason: "",
     lastFeedback: "",
+    successPulse: 0,
+    invalidFlash: 0,
     current: null,
     next: null,
     hazard: { active: false, row: 6, col: 0, dir: 1, timer: 0, interval: 420 },
@@ -223,9 +227,13 @@
     }
 
     const { pct, wrong } = evaluateAttempt();
-    state.lastFeedback = hadWrongCell
-      ? "Wrong entry: cell outside target pattern"
-      : "Legal placement";
+    if (hadWrongCell) {
+      state.invalidFlash = 1;
+      state.lastFeedback = "Wrong entry: cell outside target pattern";
+    } else {
+      state.successPulse = 1;
+      state.lastFeedback = "Legal placement";
+    }
     updateHud(pct, wrong);
 
     if (state.level === 2 && LEVEL_2_CONSTRAINTS.strictPrecision && wrong > LEVEL_2_CONSTRAINTS.maxWrongEntries) {
@@ -300,6 +308,8 @@
     state.hudFrozen = false;
     state.resultReason = "";
     state.lastFeedback = "";
+    state.successPulse = 0;
+    state.invalidFlash = 0;
     state.dropTimer = 0;
     heldKeys.clear();
     nextBtn.hidden = true;
@@ -402,6 +412,8 @@
   retryBtn.addEventListener("click", () => startLevel(state.level));
 
   function update(dt) {
+    if (state.successPulse > 0) state.successPulse = Math.max(0, state.successPulse - dt * 0.0025);
+    if (state.invalidFlash > 0) state.invalidFlash = Math.max(0, state.invalidFlash - dt * 0.003);
     if (state.mode !== "playing") return;
     state.elapsedMs += dt;
     const pct = state.expectedCount > 0 ? Math.round((state.matchedCount / state.expectedCount) * 100) : 0;
@@ -445,9 +457,26 @@
   function render() {
     ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
 
+    // Visual-only shake on invalid action (respects reduced motion; collision coords unchanged)
+    ctx.save();
+    if (!prefersReducedMotion && state.invalidFlash > 0) {
+      const shakeX = Math.sin(state.invalidFlash * 28) * 5 * state.invalidFlash;
+      ctx.translate(shakeX, 0);
+    }
+
     // Playfield
     ctx.fillStyle = "#0f172a";
     ctx.fillRect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H);
+
+    if (state.successPulse > 0) {
+      ctx.strokeStyle = `rgba(52, 211, 153, ${state.successPulse})`;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(BOARD_X - 2, BOARD_Y - 2, BOARD_W + 4, BOARD_H + 4);
+    } else if (state.invalidFlash > 0) {
+      ctx.strokeStyle = `rgba(248, 113, 113, ${state.invalidFlash})`;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(BOARD_X - 2, BOARD_Y - 2, BOARD_W + 4, BOARD_H + 4);
+    }
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -574,6 +603,7 @@
       }
       ctx.textAlign = "left";
     }
+    ctx.restore();
   }
 
   function gameLoop(timestamp) {
